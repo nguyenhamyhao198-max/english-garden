@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ghi âm · English Garden</title>
+<link rel="icon" href="tree-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root{--ink:#3B3355;--muted:#7A7393;--line:#EFE6DA;--green:#3FAE6F;--red:#E2574C;--orange:#FF9F43}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#FFF8EE;color:var(--ink);min-height:100vh;display:flex;justify-content:center;padding:20px 14px calc(20px + env(safe-area-inset-bottom))}
+  .box{width:100%;max-width:520px}
+  h1{font-size:22px;margin:0 0 4px}
+  .muted{color:var(--muted);font-weight:600;font-size:14px}
+  .card{background:#fff;border-radius:20px;padding:18px;margin-top:14px;box-shadow:0 6px 24px rgba(59,51,85,.08)}
+  .prompt{font-size:21px;font-weight:800;line-height:1.4}
+  .btn{display:block;width:100%;border:0;border-radius:16px;padding:16px;font-size:18px;font-weight:800;margin-top:12px;cursor:pointer;color:#fff;background:var(--orange)}
+  .btn.rec{background:var(--red)}
+  .btn.ok{background:var(--green)}
+  .btn.ghost{background:#F3EEE6;color:var(--ink)}
+  .btn:disabled{opacity:.5}
+  .clock{font-size:44px;font-weight:800;text-align:center;margin:10px 0 0;font-variant-numeric:tabular-nums}
+  .dot{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--red);margin-right:8px;animation:p 1s infinite}
+  @keyframes p{50%{opacity:.2}}
+  audio{width:100%;margin-top:12px}
+  .msg{padding:12px 14px;border-radius:14px;margin-top:12px;font-weight:700}
+  .msg.ok{background:#E6F7ED;color:#23824D}.msg.err{background:#FDECEA;color:#B23B32}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>🎙️ Ghi âm gửi cô</h1>
+  <div class="muted" id="who">English Garden</div>
+  <div class="card"><div class="muted">Em hãy nói:</div><div class="prompt" id="prompt">…</div></div>
+  <div class="card">
+    <div id="stIdle"><button class="btn rec" id="bStart">● Bắt đầu ghi âm</button><div class="muted" style="margin-top:10px">Lần đầu, trình duyệt sẽ hỏi quyền dùng micro. Em bấm <b>Cho phép</b> nhé.</div></div>
+    <div id="stRec" class="hide"><div class="clock"><span class="dot"></span><span id="clock">0:00</span></div><button class="btn" id="bStop">■ Dừng</button></div>
+    <div id="stDone" class="hide"><audio id="player" controls></audio><button class="btn ok" id="bSend">📨 Gửi cho cô</button><button class="btn ghost" id="bAgain">↺ Ghi lại</button></div>
+    <div id="stSent" class="hide"><div class="msg ok">✅ Đã gửi cho cô! Em quay lại ứng dụng English Garden để học tiếp nhé.</div><button class="btn ghost" id="bClose">Đóng trang này</button></div>
+    <div id="msg"></div>
+  </div>
+</div>
+<script>
+/* Link ứng dụng web Apps Script (dạng .../exec) */
+var EXEC_URL = 'https://script.google.com/macros/s/AKfycbwqZU5KiMV-wctpyjYXpitaUULjqC3X0r0VnOwpNBSmTc3LE9by50zx7VFBBMnrcxr6/exec';
+var MAX_SEC = 180;
+var h = {}; location.hash.slice(1).split('&').forEach(function(kv){ var i=kv.indexOf('='); if(i>0) h[kv.slice(0,i)] = decodeURIComponent(kv.slice(i+1)); });
+var $ = function(id){ return document.getElementById(id); };
+$('prompt').textContent = h.t || '(không có nội dung)';
+if (h.n) $('who').textContent = h.n;
+var rec = null, chunks = [], blob = null, mime = '', t0 = 0, timer = null, stream = null, sec = 0;
+function show(id){ ['stIdle','stRec','stDone','stSent'].forEach(function(x){ $(x).classList.toggle('hide', x!==id); }); }
+function msg(t, ok){ $('msg').innerHTML = t ? '<div class="msg '+(ok?'ok':'err')+'">'+t+'</div>' : ''; }
+function pickMime(){ var c=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus']; if(!window.MediaRecorder||!MediaRecorder.isTypeSupported) return ''; for(var i=0;i<c.length;i++) if(MediaRecorder.isTypeSupported(c[i])) return c[i]; return ''; }
+if (!h.k) { msg('Trang này cần được mở từ nút 🎙️ Ghi âm trong ứng dụng English Garden.'); $('bStart').disabled = true; }
+if (!navigator.mediaDevices || !window.MediaRecorder) { msg('Trình duyệt này chưa ghi âm được. Em mở trang bằng Safari (iPhone/iPad) hoặc Chrome nhé.'); $('bStart').disabled = true; }
+$('bStart').onclick = function(){
+  msg('');
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function(s){
+    stream = s; mime = pickMime(); chunks = [];
+    rec = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s);
+    rec.ondataavailable = function(e){ if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = function(){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' });
+      $('player').src = URL.createObjectURL(blob); show('stDone');
+    };
+    rec.start(); t0 = Date.now(); show('stRec');
+    timer = setInterval(function(){ sec = Math.round((Date.now()-t0)/1000); $('clock').textContent = Math.floor(sec/60)+':'+('0'+sec%60).slice(-2); if (sec >= MAX_SEC) $('bStop').onclick(); }, 250);
+  }).catch(function(){ msg('Chưa có quyền dùng micro. Em bấm biểu tượng ổ khóa / "aA" trên thanh địa chỉ, cho phép Micro rồi thử lại nhé.'); });
+};
+$('bStop').onclick = function(){ clearInterval(timer); if (rec && rec.state !== 'inactive') rec.stop(); };
+$('bAgain').onclick = function(){ blob = null; show('stIdle'); msg(''); };
+$('bClose').onclick = function(){ window.close(); setTimeout(function(){ msg('Em chuyển lại sang ứng dụng English Garden nhé.', true); }, 300); };
+$('bSend').onclick = function(){
+  if (!blob) return; $('bSend').disabled = true; $('bSend').textContent = '⏳ Đang gửi…'; msg('');
+  var fr = new FileReader();
+  fr.onload = function(){
+    var b64 = String(fr.result).split(',')[1];
+    var body = JSON.stringify({ fn: 'upRec', k: h.k, mime: blob.type, sec: sec, b64: b64 });
+    var done = function(){ show('stSent'); msg(''); };
+    var fail = function(t){ $('bSend').disabled = false; $('bSend').textContent = '📨 Gửi lại'; msg(t || 'Gửi chưa được. Em kiểm tra mạng rồi bấm gửi lại nhé.'); };
+    fetch(EXEC_URL, { method: 'POST', body: body }).then(function(r){ return r.json(); }).then(function(o){
+      if (o && o.ok) done();
+      else fail(o && o.err === 'TICKET' ? 'Phiên ghi âm đã hết hạn. Em quay lại ứng dụng, bấm 🎙️ Ghi âm lần nữa nhé.' : 'Gửi chưa được (' + (o && o.err || 'lỗi') + '). Em thử lại nhé.');
+    }).catch(function(){
+      fetch(EXEC_URL, { method: 'POST', mode: 'no-cors', body: body }).then(function(){ done(); }).catch(function(){ fail(); });
+    });
+  };
+  fr.readAsDataURL(blob);
+};
+</script>
+</body>
+</html>
